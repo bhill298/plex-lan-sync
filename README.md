@@ -43,7 +43,7 @@ The Pi needs Python 3, systemd and nginx with [sub_filter](https://nginx.org/en/
 
 ## Pair the screens
 
-1. On both devices, open `/web/` on your Plex hostname, refresh the page, start the same movie, then pause it. Use normal playback speed. If Plex offers to claim the server, dismiss the prompt to stay local.
+1. On both devices, open `/web/` on your Plex hostname, refresh the page, start the same movie, then pause it. Use normal playback speed.
 2. On the first screen, choose **LAN sync → Create room** beside the fullscreen button. On narrow screens, look for the two-screen icon. The first viewer sets the starting position.
 3. On the second screen, choose **LAN sync**, enter the six digits and select **Join**.
 4. Once both screens connect, close the panel and press Play in Plex. LAN sync hides with the player controls. Move the pointer to show them again. When the video is minimized, look beside the account menu in the main navigation bar. Choose **Leave room** to stop syncing.
@@ -51,6 +51,8 @@ The Pi needs Python 3, systemd and nginx with [sub_filter](https://nginx.org/en/
 If the browser blocks automatic playback, press Play once on that screen. Pair again after changing movies, reloading a tab or switching to a different video element. The room checks that runtimes match within two seconds. It cannot distinguish different films with the same runtime.
 
 ## What runs locally
+
+On an unclaimed server, LAN sync checks the local `/identity` endpoint and selects **Don't show this again** on the English claim notice for that server. Plex Web saves the choice in each browser. The server stays unclaimed and access permissions stay the same. Set `dismissClaimNotice` to `false` in `player.js` to leave future prompts alone. Browsers keep their previous choices.
 
 nginx adds one script to the bundled Plex Web page. It talks to the Pi on the same HTTPS hostname. The room service stores a room code, random participant IDs, runtime and playback state in memory. It accepts two participants, expires disconnected seats after about 45 seconds and closes rooms after six hours. Leave the tabs active to avoid background throttling.
 

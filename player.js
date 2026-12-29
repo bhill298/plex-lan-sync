@@ -3,6 +3,41 @@
   const installed = Symbol.for('plex-lan-sync');
   if (location.hostname !== 'plex.example.com' || window[installed]) return;
   window[installed] = true;
+  const dismissClaimNotice = true;
+
+  // Plex reads deviceSettings before deferred scripts run. Use its own
+  // dismissal so the current page and the saved preference stay in sync.
+  async function watchClaimNotice() {
+    const response = await fetch('/identity', {credentials:'omit', redirect:'error', cache:'no-store'});
+    if (!response.ok) return;
+    const xml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+    const server = xml.querySelector('MediaContainer[claimed="0"]')?.getAttribute('machineIdentifier');
+    if (!server) return;
+    const settings = JSON.parse(localStorage.getItem('deviceSettings'));
+    if (settings?.dismissedUnclaimedServers?.[server]) return;
+
+    function dismiss() {
+      const [prefix, section, id] = location.hash.split('/');
+      if (prefix !== '#!' || !['server', 'media'].includes(section) || id !== server) return;
+      const title = document.querySelector('[class*="EmptyPage-title-"]');
+      if (!title || !/\bserver is unclaimed and not secure\.?$/i.test(title.textContent.trim())) return;
+      const page = title.closest('[class*="EmptyPage-content-"]');
+      const button = page?.querySelector('button[type="button"]');
+      if (!button || button.disabled || !/^Don['’]t show this again$/i.test(button.textContent.trim())) return;
+      observer.disconnect();
+      // Plex Web 4.162 requires both events to save the dismissal.
+      for (const type of ['mousedown', 'mouseup']) {
+        button.dispatchEvent(new MouseEvent(type, {bubbles:true, cancelable:true, view:window, button:0}));
+      }
+    }
+    const observer = new MutationObserver(dismiss);
+    observer.observe(document.documentElement, {childList:true, subtree:true});
+    dismiss();
+  }
+  if (dismissClaimNotice) watchClaimNotice().catch(() => {
+    // Leave the prompt alone if identity or browser storage is unavailable.
+  });
+
   const box = document.createElement('div');
   box.id = 'plex-lan-sync';
   const root = box.attachShadow({mode:'open'});
