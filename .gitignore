@@ -1,0 +1,20 @@
+# Local configuration and TLS material
+.env
+.env.*
+*.local
+*.pem
+*.crt
+*.cer
+*.key
+*.p12
+*.pfx
+*.before-navbar
+
+# Local development and archives
+__pycache__/
+*.py[cod]
+.venv/
+*.log
+*.zip
+.DS_Store
+Thumbs.db
