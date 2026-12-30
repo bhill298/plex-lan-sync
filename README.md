@@ -52,7 +52,9 @@ If the browser blocks automatic playback, press Play once on that screen. Pair a
 
 ## Playback quality
 
-When Plex Web starts, LAN sync sets both Home and Internet Streaming to 12 Mbps, 1080p for new anonymous profiles and profiles using Maximum or recommended quality. It turns off automatic adjustment. You can pick a different bitrate in Plex Web, and lower-bitrate files can still play at their original quality. Signed-in profiles are left alone. Set `defaultQuality` to `null` in `player.js` to leave the browser defaults alone.
+Each signed-out browser starts at 12 Mbps, 1080p for Home and Internet Streaming. To choose a different bitrate, close other Plex tabs, open **Settings → Plex Web → Quality**, turn off **Use recommended settings** for Home Streaming and save your choices. Lower-bitrate files can still play at their original quality.
+
+By default, LAN sync replaces Maximum and recommended quality on each reload and turns off automatic adjustment. To keep those options in one browser profile, open developer tools on your Plex site. In **Local Storage**, add the key `plex-lan-sync:quality` with the value `plex`. Reload the page, then save your preferences in Plex. Remove the key to use LAN sync defaults again. To leave quality choices to Plex for everyone, set `defaultQuality` to `null` in `player.js`. Signed-in profiles keep their own settings.
 
 The quality setting applies to each stream. Three remote streams at 12 Mbps can already exceed a 35 Mbps upload link. Choose a lower quality for remote viewers when necessary.
 
@@ -70,7 +72,11 @@ The nginx include changes only the index page and adds two endpoints. The origin
 
 Leave the `/:/timeline` line in `locations.nginx` commented out for normal Plex progress reporting. If marking a video watched causes connection resets on an unclaimed server, you can uncomment that line and reload nginx. It answers automatic playback reports with HTTP 204 at the proxy. This prevents those requests from triggering watch-state sync.
 
-Viewers using that site lose automatic resume and watched updates. The dashboard and play queue can also miss playback changes. LAN sync uses its own room endpoint. This setting leaves existing history, direct Plex connections, downloads, metadata, updates and other Plex services alone.
+Plex stops receiving automatic resume and watched updates through that site. The dashboard and play queue can also miss playback changes. LAN sync uses its own room endpoint. Existing history, direct Plex connections, downloads, metadata and updates stay available.
+
+For automatic resume with this rule, set `browserResume` to `true` in `player.js`. Press **Play** on the same movie or episode in the same browser profile. After playback starts, the player jumps to the saved position. Seeking back to the start or reaching the last five seconds clears the bookmark. When you join a room, its position takes priority.
+
+The browser saves the Plex item number, runtime and position in local storage for this site. People sharing a browser profile share its bookmarks. Clearing site data removes them. Bookmarks stay off the server and do not populate Plex’s **Continue Watching** row.
 
 ## Update an existing installation
 

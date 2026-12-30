@@ -5,10 +5,12 @@
   window[installed] = true;
   const dismissClaimNotice = true;
   const defaultQuality = 9; // Plex Web 4.162: 12 Mbps, 1080p. Set to null to opt out.
+  const browserResume = false; // Enable with the optional nginx timeline rule.
 
   // Run before the bundled app reads the anonymous browser profile. Leave
   // signed-in profiles and explicit, non-maximum quality selections alone.
   function setQualityDefaults() {
+    if (localStorage.getItem('plex-lan-sync:quality') === 'plex') return;
     const raw = localStorage.getItem('users');
     const data = raw === null ? {users:[{id:0}]} : JSON.parse(raw);
     if (!Array.isArray(data?.users)) return;
@@ -122,6 +124,61 @@
   const el = id => root.getElementById(id);
   const clock = () => performance.now();
   let video, pair, busy = false, lastDuration = 0, bar;
+
+  // Read the item ID from Plex Web's existing playback reports. Never keep the
+  // request URL (it can include credentials) or change Plex's network calls.
+  function rememberPosition() {
+    let current;
+    function save(event) {
+      const v = current?.video;
+      if (!v || (event && event.target !== v) || !v.readyState || v.seeking ||
+          !Number.isFinite(v.duration) || Math.abs(v.duration-current.duration) > 2) return;
+      const pos = Math.floor(v.currentTime);
+      if (event?.type === 'timeupdate' && Math.abs(current.last-pos) < 5) return;
+      current.last = pos;
+      try {
+        if (v.ended || pos >= v.duration-5 || (pos < 5 && event?.type === 'seeked')) {
+          localStorage.removeItem(current.key);
+        } else if (pos >= 5) {
+          localStorage.setItem(current.key, JSON.stringify({duration:current.duration, pos}));
+        }
+      } catch { /* Playback still works when storage is unavailable. */ }
+    }
+    function identify(entry) {
+      if (!entry.name.includes('/:/timeline?') || (entry.responseStatus && entry.responseStatus !== 204)) return;
+      const url = new URL(entry.name);
+      if (url.origin !== location.origin || url.pathname !== '/:/timeline') return;
+      const q = url.searchParams;
+      const id = q.get('ratingKey');
+      if (!/^\d+$/.test(id) || q.get('key') !== '/library/metadata/'+id) return;
+      const key = 'plex-lan-sync:resume:'+id;
+      const queueItem = q.get('playQueueItemID');
+      const same = current?.key === key && current.queueItem === queueItem;
+      if (q.get('state') === 'stopped') {
+        if (same) current = null;
+        return;
+      }
+      if (q.get('state') !== 'playing' || (same && current.video === video)) return;
+      scan();
+      const v = video;
+      const duration = Number(q.get('duration'))/1000;
+      if (!v || !(duration > 0) || Math.abs(v.duration-duration) > 2 ||
+          Math.abs(v.currentTime-Number(q.get('time'))/1000) > 5) return;
+      current = {video:v, key, queueItem, duration, last:0};
+      // Only seek once, on a fresh start. Respect room sync and manual seeks.
+      if (pair || busy || v.currentTime >= 5 || v.seeking) return;
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (saved?.duration === duration && Number.isFinite(saved.pos) &&
+          saved.pos >= 5 && saved.pos < v.duration-5) v.currentTime = saved.pos;
+    }
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) {
+        try { identify(entry); } catch { /* Ignore malformed data or blocked storage. */ }
+      }
+    }).observe({entryTypes:['resource']});
+    for (const type of ['timeupdate','pause','seeked','ended']) document.addEventListener(type,save,true);
+    window.addEventListener('pagehide',()=>save());
+  }
   const say = text => {el('msg').hidden = !text; el('msg').textContent = text;};
   function fitPanel() {
     if (el('panel').hidden || !box.isConnected) return;
@@ -350,4 +407,5 @@
   }
   window.addEventListener('resize',()=>{scheduleScan(); fitPanel();});
   scan();
+  if (browserResume && window.PerformanceObserver) rememberPosition();
 })();

@@ -16,12 +16,14 @@ class QualityTest(unittest.TestCase):
         cls.browser = driver.chromium.launch()
         cls.addClassCleanup(cls.browser.close)
 
-    def load(self, profile):
+    def load(self, profile, *, opt_out=False):
         page = self.browser.new_page()
         self.addCleanup(page.close)
         page.route("**/*", lambda r: r.fulfill(content_type="text/html", body="<body></body>"))
         page.goto("https://plex.example.com/web/index.html")
         page.evaluate("data => { if (data) localStorage.users = JSON.stringify(data); }", profile)
+        if opt_out:
+            page.evaluate("localStorage.setItem('plex-lan-sync:quality', 'plex')")
         page.add_script_tag(path=PLAYER)
         return page.evaluate("JSON.parse(localStorage.users)")
 
@@ -55,3 +57,10 @@ class QualityTest(unittest.TestCase):
     def test_skip_other_storage_layouts(self):
         for data in ({"users": [{"id": 71}]}, {"other": True}):
             self.assertEqual(self.load(data), data)
+
+    def test_browser_override_keeps_maximum_and_automatic_quality(self):
+        prefs = {"localQuality": -1, "remoteQuality": 11, "autoAdjustQuality": True,
+                 "useHomeStreamingRecommendedSettings": True}
+        data = {"users": [{"id": 0, "experienceSettings": prefs}]}
+        self.assertEqual(self.load(data, opt_out=True), data)
+        self.assertNotEqual(self.load(data), data)
