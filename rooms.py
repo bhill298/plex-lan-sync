@@ -1,4 +1,4 @@
-"""Two-person rooms for Plex Web. Run behind the matching nginx location."""
+"""Local playback rooms for Plex Web. Run behind the matching nginx location."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -7,6 +7,9 @@ import threading
 import time
 
 ORIGIN = "https://plex.example.com"
+MAX_VIEWERS = 8
+PEER_TIMEOUT = 60 * 60
+ROOM_LIFETIME = 24 * 60 * 60
 ROOMS = {}
 LOCK = threading.Lock()
 
@@ -20,9 +23,9 @@ def seconds(value):
 def cleanup(now):
     for code, room in list(ROOMS.items()):
         for key, last in list(room["peers"].items()):
-            if now - last > 45:
+            if now - last >= PEER_TIMEOUT:
                 del room["peers"][key]
-        if not room["peers"] or now - room["created"] > 21600:
+        if not room["peers"] or now - room["created"] >= ROOM_LIFETIME:
             del ROOMS[code]
 
 
@@ -46,8 +49,8 @@ def update(data, now):
         return 404, {"error": "Room not found. Check the code or create a new room."}
     peers = room["peers"]
     if op in ("join", "create"):
-        if len(peers) >= 2:
-            return 409, {"error": "Both seats are taken."}
+        if len(peers) >= MAX_VIEWERS:
+            return 409, {"error": f"This room is full ({MAX_VIEWERS} viewers)."}
         if abs(seconds(data["duration"]) - room["duration"]) > 2:
             return 409, {"error": "The runtimes differ. Open the same cut of the movie."}
         key = secrets.token_urlsafe(24)
@@ -67,7 +70,8 @@ def update(data, now):
         raise ValueError
     peers[key] = now
     pos = room["pos"] + (now - room["at"] if room["playing"] else 0)
-    return 200, dict(room=code, peer=key, count=len(peers), pos=min(room["duration"], pos),
+    return 200, dict(room=code, peer=key, count=len(peers), capacity=MAX_VIEWERS,
+                     pos=min(room["duration"], pos),
                      playing=room["playing"] and pos < room["duration"], seq=room["seq"])
 
 

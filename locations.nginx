@@ -17,6 +17,9 @@ location = /lan-sync/room {
     access_log off;
 }
 
+# Optional for unclaimed servers. See the watch history note in the README.
+# location = /:/timeline { access_log off; return 204; }
+
 # Only this HTML file changes. The original site still handles all media.
 location = /web/index.html {
     proxy_pass https://192.0.2.20:32400;
@@ -31,7 +34,8 @@ location = /web/index.html {
     proxy_set_header If-Modified-Since "";
     proxy_set_header If-None-Match "";
     proxy_cache off;
-    sub_filter '</head>' '<script defer src="/lan-sync/player.js"></script></head>';
+    # Load before Plex reads local playback settings.
+    sub_filter '</head>' '<script src="/lan-sync/player.js"></script></head>';
     sub_filter_once on;
     access_log off;
 }

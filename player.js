@@ -4,9 +4,35 @@
   if (location.hostname !== 'plex.example.com' || window[installed]) return;
   window[installed] = true;
   const dismissClaimNotice = true;
+  const defaultQuality = 9; // Plex Web 4.162: 12 Mbps, 1080p. Set to null to opt out.
 
-  // Plex reads deviceSettings before deferred scripts run. Use its own
-  // dismissal so the current page and the saved preference stay in sync.
+  // Run before the bundled app reads the anonymous browser profile. Leave
+  // signed-in profiles and explicit, non-maximum quality selections alone.
+  function setQualityDefaults() {
+    const raw = localStorage.getItem('users');
+    const data = raw === null ? {users:[{id:0}]} : JSON.parse(raw);
+    if (!Array.isArray(data?.users)) return;
+    const guest = data.users.find(user => user?.id === 0);
+    if (!guest) return;
+    const preferences = guest.experienceSettings ??= {};
+    // The UI shows Maximum for both the saved default (11) and -1.
+    const automatic = value => value == null || value === -1 || value === 11;
+    if (preferences.useHomeStreamingRecommendedSettings !== false || automatic(preferences.localQuality)) {
+      preferences.useHomeStreamingRecommendedSettings = false;
+      preferences.localQuality = defaultQuality;
+    }
+    if (automatic(preferences.remoteQuality)) preferences.remoteQuality = defaultQuality;
+    preferences.autoAdjustQuality = false;
+    const updated = JSON.stringify(data);
+    if (updated !== raw) localStorage.setItem('users', updated);
+  }
+  if (defaultQuality !== null) {
+    try { setQualityDefaults(); } catch {
+      // Blocked or unreadable browser storage must not prevent playback.
+    }
+  }
+
+  // Use Plex's own dismissal to keep its current page and saved choice in sync.
   async function watchClaimNotice() {
     const response = await fetch('/identity', {credentials:'omit', redirect:'error', cache:'no-store'});
     if (!response.ok) return;
@@ -34,9 +60,16 @@
     observer.observe(document.documentElement, {childList:true, subtree:true});
     dismiss();
   }
-  if (dismissClaimNotice) watchClaimNotice().catch(() => {
-    // Leave the prompt alone if identity or browser storage is unavailable.
-  });
+  function startNoticeWatcher() {
+    if (dismissClaimNotice) watchClaimNotice().catch(() => {
+      // Leave the prompt alone if identity or browser storage is unavailable.
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startNoticeWatcher, {once:true});
+  } else {
+    startNoticeWatcher();
+  }
 
   const box = document.createElement('div');
   box.id = 'plex-lan-sync';
@@ -72,8 +105,8 @@
     </button>
     <section id="panel" hidden aria-label="LAN sync">
       <div id="choose">
-        <h2>Watch on two screens</h2>
-        <p>Open the same movie on both screens. Create a room here or enter the code from the other screen.</p>
+        <h2>Watch together</h2>
+        <p>Open the same movie on each screen. Create a room or enter the code from another viewer.</p>
         <button id="create">Create room</button>
         <form><input id="pin" aria-label="Room code" placeholder="6-digit code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required>
           <button type="submit" id="join">Join</button></form>
@@ -105,12 +138,12 @@
   function display(count) {
     el('active').hidden = !pair;
     el('choose').hidden = !!pair;
-    el('label').textContent = pair ? (count === 2 ? 'LAN sync \u00b7 2' : 'LAN sync \u00b7 Waiting') : 'LAN sync';
+    el('label').textContent = pair ? 'LAN sync \u00b7 ' + (count > 1 ? count : 'Waiting') : 'LAN sync';
     if (!pair) { el('code').textContent = ''; return; }
     el('code').textContent = pair.room;
-    el('state').textContent = count === 2 ? 'Both screens connected' : 'Waiting for a second screen';
-    el('hint').textContent = count === 2 ? 'Either person can play, pause or seek. Click LAN sync again to hide this panel.' :
-      'On the other screen, open LAN sync and enter this code.';
+    el('state').textContent = count + ' of ' + pair.capacity + ' seats in use';
+    el('hint').textContent = count > 1 ? 'Anyone in the room can play, pause or seek.' :
+      'On each other screen, open LAN sync and enter this code.';
   }
   async function send(body) {
     const ac = new AbortController();
@@ -141,7 +174,7 @@
     const changed=r.seq !== p.seq;
     p.seq=r.seq;
     const target=Math.min(v.duration, r.pos + (r.playing ? lag : 0));
-    if (v.seeking || !v.readyState) { p.seq=-1; return; }
+    if (v.seeking || !v.readyState || !Number.isFinite(v.duration)) { p.seq=-1; return; }
     if (Math.abs(v.currentTime-target) > (changed || !r.playing ? 0.32 : 1.35)) {
       p.seekTarget=target;
       p.seekUntil=clock()+6000;
@@ -171,7 +204,10 @@
         ...(intent?{pos:video.currentTime,playing:!video.paused}:{})});
       if (pair!==p) return;
       if (p.offline) { p.offline=false; say(''); }
-      if (r.count!==p.count) { p.count=r.count; display(r.count); }
+      const capacity = r.capacity ?? 2;
+      if (r.count!==p.count || capacity!==p.capacity) {
+        p.count=r.count; p.capacity=capacity; display(r.count);
+      }
       if (!p.pending) apply(p,r,Math.min((clock()-started)/2000,0.35));
     } catch(e) {
       if (pair!==p) return;
@@ -188,7 +224,7 @@
   }
   function command(e) {
     const p=pair;
-    if (!p || e.target!==video) return;
+    if (!p || e.target!==video || !video.readyState || !Number.isFinite(video.duration)) return;
     if (e.type==='seeked') {
       if (clock()<p.seekUntil && Math.abs(video.currentTime-p.seekTarget)<1.25) {
         p.seekUntil=0; return;
@@ -213,7 +249,7 @@
         send({op:'leave',room:r.room,peer:r.peer}).catch(()=>{});
         return;
       }
-      pair={room:r.room,peer:r.peer,count:r.count,seq:-1};
+      pair={room:r.room,peer:r.peer,count:r.count,capacity:r.capacity ?? 2,seq:-1};
       el('pin').value='';
       lastDuration=v.duration;
       display(r.count);
@@ -235,7 +271,14 @@
   document.addEventListener('pointerdown',e=>{
     if (!e.composedPath().includes(box) && !el('panel').hidden) open(false);
   },true);
-  window.addEventListener('pagehide',()=>leave());
+  // A suspended tab may wake up long after its last scheduled poll.
+  function resumePolling() {
+    if (pair && !document.hidden) tick(pair);
+  }
+  document.addEventListener('visibilitychange',resumePolling);
+  window.addEventListener('online',resumePolling);
+  window.addEventListener('pageshow',resumePolling);
+  window.addEventListener('pagehide',e=>{if (!e.persisted) leave();});
   // Plex slides its top bar offscreen. The button travels with it. Close the
   // taller panel too, so its bottom cannot hang below the hidden controls.
   function barChanged() {
@@ -271,6 +314,8 @@
     const v=[...document.querySelectorAll('video')].filter(x=>x.readyState>0 &&
       x.duration>0 && Number.isFinite(x.duration) && (x===video || x.clientWidth>100))
       .sort((a,b)=>b.clientWidth-a.clientWidth)[0];
+    // Plex can temporarily clear the media buffer when resuming a paused tab.
+    if (!v && pair && video?.isConnected) return;
     if (v!==video) {
       if (video) {
         leave();
