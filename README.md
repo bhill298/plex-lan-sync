@@ -54,7 +54,9 @@ If the browser blocks automatic playback, press Play once on that screen. Pair a
 
 Each signed-out browser starts at 12 Mbps, 1080p for Home and Internet Streaming. To choose a different bitrate, close other Plex tabs, open **Settings → Plex Web → Quality**, turn off **Use recommended settings** for Home Streaming and save your choices. Lower-bitrate files can still play at their original quality.
 
-By default, LAN sync replaces Maximum and recommended quality on each reload and turns off automatic adjustment. To keep those options in one browser profile, open developer tools on your Plex site. In **Local Storage**, add the key `plex-lan-sync:quality` with the value `plex`. Reload the page, then save your preferences in Plex. Remove the key to use LAN sync defaults again. To leave quality choices to Plex for everyone, set `defaultQuality` to `null` in `player.js`. Signed-in profiles keep their own settings.
+To keep Maximum, recommended quality or automatic adjustment in one browser, start a video and check **LAN sync → Use Plex quality settings**. You can do this without joining a room. Then save your choices in **Settings → Plex Web → Quality**. The checkbox leaves the current stream alone. Uncheck it to restore LAN sync defaults on the next reload.
+
+Signed-in profiles keep their own settings. To leave quality choices to Plex for everyone, set `defaultQuality` to `null` in `player.js`. This also hides the checkbox.
 
 The quality setting applies to each stream. Three remote streams at 12 Mbps can already exceed a 35 Mbps upload link. Choose a lower quality for remote viewers when necessary.
 

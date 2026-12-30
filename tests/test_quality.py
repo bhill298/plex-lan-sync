@@ -64,3 +64,51 @@ class QualityTest(unittest.TestCase):
         data = {"users": [{"id": 0, "experienceSettings": prefs}]}
         self.assertEqual(self.load(data, opt_out=True), data)
         self.assertNotEqual(self.load(data), data)
+
+    def panel(self, *, enabled=True):
+        page = self.browser.new_page(viewport={"width": 360, "height": 540})
+        self.addCleanup(page.close)
+        page.set_default_timeout(3000)
+        html = """<div class="Player-fullPlayerContainer-test">
+            <div class="AudioVideoFullPlayer-topBar-test" style="display:flex;justify-content:end">
+                <div><button data-testid="fullscreenButton">FS</button></div>
+            </div>
+            <video></video>
+            <script>
+                Object.defineProperties(document.querySelector('video'), {
+                    readyState: {value: 4}, duration: {value: 1200}
+                });
+            </script>
+        </div>"""
+        page.route("**/*", lambda r: r.fulfill(content_type="text/html", body=html))
+        page.goto("https://plex.example.com/web/")
+        script = PLAYER.read_text(encoding="utf-8")
+        if not enabled:
+            script = script.replace("const defaultQuality = 9;", "const defaultQuality = null;")
+        page.add_script_tag(content=script)
+        page.locator("#toggle").click()
+        return page
+
+    def test_panel_toggles_only_the_browser_override(self):
+        page = self.panel()
+        choice = page.get_by_role("checkbox", name="Use Plex quality settings")
+        before = page.evaluate("localStorage.users")
+        self.assertFalse(choice.is_checked())
+        page.get_by_text("Use Plex quality settings").click()
+        self.assertEqual(page.evaluate("localStorage['plex-lan-sync:quality']"), "plex")
+        self.assertEqual(page.evaluate("localStorage.users"), before)
+        page.locator("#toggle").click()
+        page.locator("#toggle").click()
+        self.assertTrue(choice.is_checked())
+        choice.press("Space")
+        self.assertIsNone(page.evaluate("localStorage.getItem('plex-lan-sync:quality')"))
+        self.assertEqual(page.evaluate("localStorage.users"), before)
+
+    def test_panel_handles_storage_errors_and_disabled_defaults(self):
+        page = self.panel()
+        page.evaluate("() => { Storage.prototype.setItem = () => { throw Error('blocked'); }; }")
+        choice = page.get_by_role("checkbox")
+        choice.click()
+        self.assertFalse(choice.is_checked())
+        self.assertIn("save the quality setting", page.get_by_role("alert").inner_text())
+        self.assertFalse(self.panel(enabled=False).locator("#quality").is_visible())

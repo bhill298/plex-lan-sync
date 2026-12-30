@@ -5,12 +5,13 @@
   window[installed] = true;
   const dismissClaimNotice = true;
   const defaultQuality = 9; // Plex Web 4.162: 12 Mbps, 1080p. Set to null to opt out.
+  const qualityKey = 'plex-lan-sync:quality';
   const browserResume = false; // Enable with the optional nginx timeline rule.
 
   // Run before the bundled app reads the anonymous browser profile. Leave
   // signed-in profiles and explicit, non-maximum quality selections alone.
   function setQualityDefaults() {
-    if (localStorage.getItem('plex-lan-sync:quality') === 'plex') return;
+    if (localStorage.getItem(qualityKey) === 'plex') return;
     const raw = localStorage.getItem('users');
     const data = raw === null ? {users:[{id:0}]} : JSON.parse(raw);
     if (!Array.isArray(data?.users)) return;
@@ -82,7 +83,7 @@
         flex:none;margin-inline:4px;pointer-events:inherit;visibility:inherit;
         font:14px/1.45 system-ui,sans-serif;color:#f5f5f5;cursor:default}
       :host([hidden]),[hidden]{display:none!important}
-      *{box-sizing:border-box}button,input{font:inherit;color:inherit;border:0;border-radius:8px;padding:9px 12px}
+      *{box-sizing:border-box}button,#pin{font:inherit;color:inherit;border:0;border-radius:8px;padding:9px 12px}
       button{cursor:pointer;background:#393a40;font-weight:600}button:hover{filter:brightness(1.16)}
       :focus-visible{outline:2px solid #ffbd49;outline-offset:3px}
       #toggle{display:flex;align-items:center;gap:7px;background:transparent;height:34px;
@@ -95,8 +96,11 @@
         padding:20px;background:#1c1d21;border:1px solid #ffffff25;border-radius:16px;box-shadow:0 12px 48px #0009}
       h2{font-size:18px;line-height:1.3;margin:0 0 8px}p{color:#c1c3cc;margin:0 0 15px}
       #create{background:#ffb635;color:#181513;width:100%}
-      form{margin-top:16px;padding-top:15px;border-top:1px solid #ffffff25;display:flex;gap:8px}
-      input{background:#0f1013;border:1px solid #555861;min-width:0;flex:1;font-variant-numeric:tabular-nums}
+      form,#quality{margin-top:16px;padding-top:15px;border-top:1px solid #ffffff25;display:flex;gap:8px}
+      #pin{background:#0f1013;border:1px solid #555861;min-width:0;flex:1;font-variant-numeric:tabular-nums}
+      #quality{cursor:pointer;align-items:flex-start;font-weight:600}
+      #usePlex{margin:2px 0 0;width:16px;height:16px;flex:none;accent-color:#ffb635}
+      #qualityHint{display:block;margin-top:4px;font-size:13px;font-weight:400;color:#c1c3cc}
       #code{display:block;font:bold 32px/1.6 ui-monospace,monospace;letter-spacing:5px;color:#ffc060}
       #msg{margin:12px 0 0;color:#ffcb85}button:disabled{opacity:.65;cursor:wait}
     </style>
@@ -120,6 +124,12 @@
         <button id="leave">Leave room</button>
       </div>
       <p role="alert" id="msg" hidden></p>
+      <label id="quality">
+        <input id="usePlex" type="checkbox" aria-labelledby="qualityLabel" aria-describedby="qualityHint">
+        <span><span id="qualityLabel">Use Plex quality settings</span>
+          <span id="qualityHint">Let this browser keep Maximum and automatic quality after a reload.</span>
+        </span>
+      </label>
     </section>`;
   const el = id => root.getElementById(id);
   const clock = () => performance.now();
@@ -180,6 +190,21 @@
     window.addEventListener('pagehide',()=>save());
   }
   const say = text => {el('msg').hidden = !text; el('msg').textContent = text;};
+  const usePlex = el('usePlex');
+  el('quality').hidden = defaultQuality === null;
+  function showQualityChoice() {
+    try { usePlex.checked = localStorage.getItem(qualityKey) === 'plex'; }
+    catch { el('quality').hidden = true; }
+  }
+  usePlex.onchange = () => {
+    try {
+      if (usePlex.checked) localStorage.setItem(qualityKey, 'plex');
+      else localStorage.removeItem(qualityKey);
+    } catch {
+      usePlex.checked = !usePlex.checked;
+      say('This browser couldn’t save the quality setting.');
+    }
+  };
   function fitPanel() {
     if (el('panel').hidden || !box.isConnected) return;
     const minRight=Math.min(innerWidth-24,316)+12;
@@ -189,8 +214,10 @@
     if (show && (!box.isConnected || box.inert)) return;
     el('panel').hidden = !show;
     el('toggle').setAttribute('aria-expanded', String(show));
-    if (show) fitPanel();
-    else root.activeElement?.blur();
+    if (show) {
+      showQualityChoice();
+      fitPanel();
+    } else root.activeElement?.blur();
   }
   function display(count) {
     el('active').hidden = !pair;
